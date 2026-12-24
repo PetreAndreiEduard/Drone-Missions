@@ -17,6 +17,15 @@ namespace DroneMissions.Drones
         [SerializeField] private float rotationSpeed = 5f;
         [SerializeField] private float minGroundDistance = 4f;
 
+        [Header("Terrain Look Ahead")]
+        [SerializeField, Min(0f)] private float groundLookAhead = 12f;
+        [SerializeField, Min(1)] private int groundSamples = 4;
+
+        [Header("Obstacle Steering")]
+        [SerializeField, Min(1f)] private float obstacleLookAhead = 18f;
+        [SerializeField, Min(0.1f)] private float obstacleProbeRadius = 1.8f;
+        [SerializeField, Range(0.1f, 1f)] private float avoidanceSlowdown = 0.5f;
+
         [Header("Obstacle Avoidance & Separation")]
         [SerializeField] private float separationRadius = 3f;
         [SerializeField] private float obstacleCheckDistance = 6f;
@@ -26,7 +35,7 @@ namespace DroneMissions.Drones
         [SerializeField] private LayerMask droneLayer;
 
         public bool IsActive { get; private set; } = true;
-        public float CurrentSpeed => currentVelocity.magnitude;
+        public float CurrentSpeed => IsActive ? measuredSpeed : 0f;
         public RenderTexture CameraFeed { get; private set; }
 
         public static event Action<DroneAgent> OnDroneDestroyed;
@@ -34,6 +43,8 @@ namespace DroneMissions.Drones
         private Vector3 targetPosition;
         private Vector3 currentVelocity;
         private Vector3 windVelocity;
+        private float measuredSpeed;
+        private float avoidSide;
         private Rigidbody rb;
         private SphereCollider sphereCollider;
 
@@ -95,27 +106,120 @@ namespace DroneMissions.Drones
 
         private void MoveDrone()
         {
+            Vector3 previousPosition = transform.position;
+
             Vector3 adjustedTarget = EnforceMinimumGroundHeight(targetPosition);
+
+            if (TryGetLookAheadGroundHeight(out float aheadGroundHeight))
+                adjustedTarget.y = Mathf.Max(adjustedTarget.y, aheadGroundHeight + minGroundDistance);
 
             Vector3 avoidanceOffset = CalculateSeparation() + CalculateObstacleAvoidance();
             Vector3 finalDestination = adjustedTarget + avoidanceOffset;
+
+            finalDestination = ApplyObstacleSteering(finalDestination, out float urgency);
+            float speedLimit = Mathf.Lerp(maxSpeed, maxSpeed * avoidanceSlowdown, urgency);
 
             Vector3 nextPos = Vector3.SmoothDamp(
                 transform.position,
                 finalDestination,
                 ref currentVelocity,
                 smoothTime,
-                maxSpeed
+                speedLimit
             );
 
             transform.position = nextPos + (windVelocity * Time.deltaTime);
             transform.position = EnforceMinimumGroundHeight(transform.position);
+
+            if (Time.deltaTime > 0f)
+            {
+                float rawSpeed = (transform.position - previousPosition).magnitude / Time.deltaTime;
+                measuredSpeed = Mathf.Lerp(measuredSpeed, rawSpeed, 8f * Time.deltaTime);
+            }
 
             if (currentVelocity.sqrMagnitude > 0.1f)
             {
                 Quaternion targetRot = Quaternion.LookRotation(currentVelocity.normalized, Vector3.up);
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
             }
+        }
+
+        private Vector3 ApplyObstacleSteering(Vector3 destination, out float urgency)
+        {
+            urgency = 0f;
+
+            Vector3 toDestination = destination - transform.position;
+            if (toDestination.sqrMagnitude < 0.01f)
+                return destination;
+
+            Vector3 desiredDirection = toDestination.normalized;
+
+            bool blocked = Physics.SphereCast(
+                transform.position,
+                obstacleProbeRadius,
+                desiredDirection,
+                out RaycastHit hit,
+                obstacleLookAhead,
+                obstacleLayer,
+                QueryTriggerInteraction.Collide
+            );
+
+            if (!blocked)
+            {
+                avoidSide = 0f;
+                return destination;
+            }
+
+            Vector3 flatNormal = Vector3.ProjectOnPlane(hit.normal, Vector3.up);
+            Vector3 slideDirection;
+
+            if (flatNormal.sqrMagnitude < 0.01f)
+            {
+                slideDirection = Vector3.up;
+            }
+            else
+            {
+                flatNormal.Normalize();
+                Vector3 tangent = Vector3.Cross(Vector3.up, flatNormal);
+
+                if (avoidSide == 0f)
+                    avoidSide = Vector3.Dot(tangent, desiredDirection) >= 0f ? 1f : -1f;
+
+                slideDirection = (tangent * avoidSide + flatNormal * 0.35f).normalized;
+            }
+
+            urgency = Mathf.Clamp01((1f - hit.distance / obstacleLookAhead) * 1.5f);
+
+            Vector3 blendedDirection = Vector3.Slerp(desiredDirection, slideDirection, urgency);
+            float distance = Mathf.Max(toDestination.magnitude, obstacleLookAhead * 0.5f);
+
+            return transform.position + blendedDirection * distance;
+        }
+
+        private bool TryGetLookAheadGroundHeight(out float height)
+        {
+            Vector3 heading = currentVelocity.sqrMagnitude > 0.25f
+                ? currentVelocity
+                : targetPosition - transform.position;
+
+            heading = Vector3.ProjectOnPlane(heading, Vector3.up);
+            if (heading.sqrMagnitude > 0.0001f)
+                heading.Normalize();
+
+            height = float.MinValue;
+            bool found = false;
+
+            for (int i = 0; i <= groundSamples; i++)
+            {
+                float distance = groundLookAhead * i / groundSamples;
+                Vector3 samplePoint = transform.position + heading * distance;
+
+                if (Physics.Raycast(samplePoint + Vector3.up * 100f, Vector3.down, out RaycastHit hit, 300f, groundLayer))
+                {
+                    height = Mathf.Max(height, hit.point.y);
+                    found = true;
+                }
+            }
+            return found;
         }
 
         private Vector3 EnforceMinimumGroundHeight(Vector3 pos)
