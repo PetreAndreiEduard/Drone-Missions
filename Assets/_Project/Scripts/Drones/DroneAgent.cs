@@ -11,6 +11,9 @@ namespace DroneMissions.Drones
         [SerializeField] private Camera droneCamera;
         [SerializeField] private float propellerSpinSpeed = 1500f;
 
+        [Header("Camera Feed")]
+        [SerializeField, Min(1)] private int feedFrameInterval = 3;
+
         [Header("Flight Settings")]
         [SerializeField] private float maxSpeed = 12f;
         [SerializeField] private float smoothTime = 0.5f;
@@ -45,6 +48,7 @@ namespace DroneMissions.Drones
         private Vector3 windVelocity;
         private float measuredSpeed;
         private float avoidSide;
+        private int feedFrameOffset;
         private Rigidbody rb;
         private SphereCollider sphereCollider;
 
@@ -57,6 +61,9 @@ namespace DroneMissions.Drones
             rb.useGravity = false;
             rb.isKinematic = true;
 
+            if (droneCamera != null)
+                droneCamera.enabled = false;
+
             targetPosition = transform.position;
         }
 
@@ -68,11 +75,12 @@ namespace DroneMissions.Drones
 
         public void InitializeFeed(int resolution = 256)
         {
-            if (droneCamera != null)
-            {
-                CameraFeed = new RenderTexture(resolution, resolution, 16);
-                droneCamera.targetTexture = CameraFeed;
-            }
+            if (droneCamera == null) return;
+
+            CameraFeed = new RenderTexture(resolution, resolution, 16);
+            droneCamera.targetTexture = CameraFeed;
+            droneCamera.enabled = true;
+            feedFrameOffset = UnityEngine.Random.Range(0, feedFrameInterval);
         }
 
         public void SetTargetPosition(Vector3 newTarget)
@@ -89,8 +97,16 @@ namespace DroneMissions.Drones
         {
             if (!IsActive) return;
 
+            UpdateFeedRendering();
             SpinPropellers();
             MoveDrone();
+        }
+
+        private void UpdateFeedRendering()
+        {
+            if (droneCamera == null || CameraFeed == null) return;
+
+            droneCamera.enabled = (Time.frameCount + feedFrameOffset) % feedFrameInterval == 0;
         }
 
         private void SpinPropellers()
@@ -290,6 +306,9 @@ namespace DroneMissions.Drones
 
             IsActive = false;
             currentVelocity = Vector3.zero;
+
+            if (droneCamera != null)
+                droneCamera.enabled = false;
 
             sphereCollider.isTrigger = false;
             rb.isKinematic = false;

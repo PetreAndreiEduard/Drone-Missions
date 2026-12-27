@@ -1,0 +1,33 @@
+CREDITS_LOG - Drone-Missions
+============================
+
+FORMAT PENTRU ASSETURI EXTERNE
+------------------------------
+Nume asset | Tip | Autor | Sursa (link) | Licenta | Folosit in
+
+
+ASSETURI EXTERNE
+----------------
+(niciun asset extern inregistrat inca)
+
+
+ASSETURI CREATE DE ECHIPA
+-------------------------
+Model drona | model 3D | <Petre Andrei Eduard> | creat in Blender | Drone.prefab
+Prefaburi Tree, Building, Bird | modele din primitive Unity | <Petrescu Victor Mihai> | creat in Unity | Assets/_Project/Prefabs/Obstacles
+
+
+CONTRIBUTIA MEMBRILOR ECHIPEI
+-----------------------------
+<Petre Andrei Eduard>:
+- Proiect Unity, structura de foldere, repository Git
+- DroneAgent: zbor, evitare obstacole si drone, vant, prabusire, video feed
+- Teren, copaci, cladiri, pasari, vant
+- DroneSwarmSpawner, camera de misiune
+- Model 3D al dronei in Blender
+
+<Petrescu Victor Mihai>:
+- Meniu principal si scena Credits
+- Desenarea traseului si finalizarea misiunii
+- Formatii (Linie, V, Cerc, Grid) si refacerea lor
+- Panoul de control si bordul dronelor
